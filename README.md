@@ -10,7 +10,7 @@ Lunar regolith is sharp, abrasive, and electrostatically sticky, creating major 
 
 - **Modular Serviceability:** Replaceable triangular tiles mounted to a structural sub-frame with thermal expansion gaps and fault-monitoring concepts rather than permanent adhesives.
 - **Multi-Layer Tile Architecture:** Screened across material trade-offs (silicon nitride, silver electrodes, polyimide insulation, and ceramic foam structural backing) for lunar thermal cycling (`-130°C` to `+120°C`).
-- **Interactive Visualization:** A browser-based Three.js prototype (`MECSimulation.html`) for exploring traveling-wave motion, frequency tuning, and conceptual dust-clearing behavior.
+- **Interactive Visualization:** A browser-based Three.js prototype (`PowerSurge_Prototype.html`) for exploring traveling-wave motion, frequency tuning, and conceptual dust-clearing behavior.
 
 ## Repository Contents
 
