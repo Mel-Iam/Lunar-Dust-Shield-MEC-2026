@@ -21,7 +21,7 @@ Lunar regolith is sharp, abrasive, and electrostatically sticky, creating major 
 ## Running the Prototype
 
 1. Download or clone the repository.
-2. Open `MECSimulation.html` in a modern web browser (or serve it via GitHub Pages / a local static server).
+2. Open `PowerSurge_Prototype.html` in a modern web browser (or serve it via GitHub Pages / a local static server).
 3. Use the on-screen controls to toggle power, adjust frequency, and inspect the dome view.
 
 > **Scope Note:** The Three.js prototype is a **visual demonstration** of the concept rather than a full multi-physics, electrostatic field, or thermal-structural solver. Detailed electric-field modeling, mechanical/connector validation, and physical testing under lunar-relevant conditions are identified as next steps in our brief.
