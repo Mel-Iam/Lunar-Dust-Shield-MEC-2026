@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MEC 2026 - Electrostatic Dust Shield Simulation</title>
+  <!-- Load Tailwind for layout and Three.js + OrbitControls for 3D graphics -->
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body class="bg-black text-slate-200 font-mono m-0 overflow-hidden">
+
+  <!-- 3D Scene Canvas -->
+  <canvas id="scene" class="fixed inset-0 w-full h-full"></canvas>
+
+  <!-- Simple UI Overlay -->
+  <div class="relative z-10 flex justify-between p-4 pointer-events-none">
+    
+    <!-- Left Card: Controls -->
+    <div class="w-72 pointer-events-auto rounded-xl border border-slate-700 bg-slate-950/80 p-4 space-y-4">
+      <div>
+        <h1 class="text-base font-bold tracking-widest text-cyan-400">EDS // LUNAR DOME</h1>
+        <p class="text-xs text-slate-400">Electrodynamic Dust Shield</p>
+      </div>
+
+      <div class="flex items-center justify-between">
+        <span class="text-xs text-slate-400">SYSTEM POWER</span>
+        <button id="powerBtn" class="px-4 py-1 rounded border border-slate-600 text-slate-400">OFF</button>
+      </div>
+
+      <div>
+        <div class="flex justify-between text-xs text-slate-400 mb-1">
+          <span>AC FREQUENCY</span>
+          <span id="freqLabel" class="text-cyan-300">40 Hz</span>
+        </div>
+        <input id="freqSlider" type="range" min="10" max="80" value="40" class="w-full accent-cyan-400">
+      </div>
+
+      <button id="resetBtn" class="w-full py-2 rounded border border-slate-600 bg-slate-800 text-xs hover:bg-slate-700">
+        RESET DUST ON DOME
+      </button>
+    </div>
+
+    <!-- Right Card: Telemetry -->
+    <div class="w-56 pointer-events-auto rounded-xl border border-slate-700 bg-slate-950/80 p-4 space-y-3 self-start">
+      <div>
+        <div class="text-[10px] text-slate-400">EFFICIENCY</div>
+        <div id="effText" class="text-xl text-cyan-300">0%</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">POWER DRAW</div>
+        <div id="powerText" class="text-xl text-cyan-300">12 W</div>
+      </div>
+      <div>
+        <div class="text-[10px] text-slate-400">SURFACE COVERAGE</div>
+        <div id="coverageText" class="text-xl text-amber-400">100%</div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // ==========================================
+    // 1. BASIC SETTINGS
+    // ==========================================
+    const DOME_RADIUS = 10;
+    const PARTICLE_COUNT = 800; // Manageable number of dust grains
+
+    // ==========================================
+    // 2. THREE.JS SCENE & CAMERA SETUP
+    // ==========================================
+    const canvas = document.getElementById('scene');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05070e);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(20, 12, 24);
+
+    // Allow user to drag to rotate around the dome
+    const controls = new THREE.OrbitControls(camera, canvas);
+    controls.target.set(0, 4, 0);
+    controls.maxPolarAngle = Math.PI * 0.48; // Prevent camera from going underground
+
+    // Simple sun light + soft ambient fill
+    const sun = new THREE.DirectionalLight(0xffffff, 1.5);
+    sun.position.set(-20, 20, 15);
+    scene.add(sun);
+    scene.add(new THREE.AmbientLight(0x405070, 0.8));
+
+    // ==========================================
+    // 3. FLAT LUNAR GROUND
+    // ==========================================
+    const ground = new THREE.Mesh(
+      new THREE.CircleGeometry(60, 32),
+      new THREE.MeshStandardMaterial({ color: 0x333740, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // ==========================================
+    // 4. FACETED GEODESIC DOME (INDIVIDUAL TILES)
+    // ==========================================
+    const tiles = [];
+    const sphere = new THREE.IcosahedronGeometry(DOME_RADIUS, 2).toNonIndexed();
+    const pos = sphere.attributes.position;
+
+    for (let i = 0; i < pos.count; i += 3) {
+      const a = new THREE.Vector3().fromBufferAttribute(pos, i);
+      const b = new THREE.Vector3().fromBufferAttribute(pos, i + 1);
+      const c = new THREE.Vector3().fromBufferAttribute(pos, i + 2);
+      const center = new THREE.Vector3().add(a).add(b).add(c).divideScalar(3);
+
+      // Keep only the top hemisphere above ground
+      if (center.y < 0.5) continue;
+
+      // Shrink each triangle slightly (6%) to create visible gaps between modular tiles
+      a.lerp(center, 0.06);
+      b.lerp(center, 0.06);
+      c.lerp(center, 0.06);
+
+      const tileGeo = new THREE.BufferGeometry().setFromPoints([a, b, c]);
+      tileGeo.computeVertexNormals();
+
+      // Each tile gets its own material so it can glow independently
+      const tileMat = new THREE.MeshStandardMaterial({
+        color: 0x3a4a63,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0,
+        flatShading: true,
+        side: THREE.DoubleSide
+      });
+
+      scene.add(new THREE.Mesh(tileGeo, tileMat));
+      tiles.push({ material: tileMat, center: center });
+    }
+
+    // ==========================================
+    // 5. DUST PARTICLES (CONTINUOUS RECYCLING LOOP)
+    // ==========================================
+    const particles = [];
+    const positions = new Float32Array(PARTICLE_COUNT * 3);
+
+    function respawnOnDome(p, startHigh = false) {
+      // Pick a random point on the upper dome
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(Math.random() * 0.92);
+      const r = DOME_RADIUS + 0.1;
+
+      p.targetY = r * Math.cos(phi);
+      p.pos.set(
+        r * Math.sin(phi) * Math.cos(theta),
+        startHigh ? p.targetY + 8 + Math.random() * 14 : p.targetY,
+        r * Math.sin(phi) * Math.sin(theta)
+      );
+      p.state = startHigh ? 'falling' : 'on_dome';
+    }
+
+    function resetDust() {
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        particles[i] = {
+          state: 'on_dome',
+          pos: new THREE.Vector3(),
+          targetY: 0,
+          speed: 1.5 + Math.random() * 1.5,
+          timer: 0
+        };
+        respawnOnDome(particles[i], false);
+      }
+    }
+    resetDust();
+
+    const dustGeo = new THREE.BufferGeometry();
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const dustMesh = new THREE.Points(
+      dustGeo,
+      new THREE.PointsMaterial({ color: 0xd6c39c, size: 0.18 })
+    );
+    dustMesh.frustumCulled = false;
+    scene.add(dustMesh);
+
+    // ==========================================
+    // 6. UI CONTROLS & TELEMETRY MATH
+    // ==========================================
+    let powerOn = false;
+    let frequency = 40;
+    let wavePhase = 0;
+
+    const powerBtn = document.getElementById('powerBtn');
+    powerBtn.onclick = () => {
+      powerOn = !powerOn;
+      powerBtn.textContent = powerOn ? 'ON' : 'OFF';
+      powerBtn.className = powerOn
+        ? 'px-4 py-1 rounded border border-cyan-400 bg-cyan-400/20 text-cyan-300'
+        : 'px-4 py-1 rounded border border-slate-600 text-slate-400';
+    };
+
+    document.getElementById('freqSlider').oninput = (e) => {
+      frequency = Number(e.target.value);
+      document.getElementById('freqLabel').textContent = frequency + ' Hz';
+    };
+
+    document.getElementById('resetBtn').onclick = resetDust;
+
+    // ==========================================
+    // 7. MAIN ANIMATION LOOP (RUNS 60 TIMES/SEC)
+    // ==========================================
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Efficiency peaks at 40 Hz (simple bell curve)
+      const efficiency = powerOn ? Math.exp(-Math.pow((frequency - 40) / 30, 2)) : 0;
+
+      // Move the electric wave down the dome
+      if (powerOn) {
+        wavePhase += dt * (1 + frequency * 0.08);
+      }
+
+      // 1) Update Tile Glow (Traveling Wave)
+      for (const tile of tiles) {
+        const wave = 0.5 + 0.5 * Math.sin(tile.center.y * 0.9 + wavePhase);
+        tile.material.emissiveIntensity = powerOn ? Math.pow(wave, 3) * 1.5 : 0;
+      }
+
+      // 2) Update All Dust Particles (Falling -> On Dome -> Cleared -> Recycle)
+      let onDomeCount = 0;
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const p = particles[i];
+
+        if (p.state === 'falling') {
+          // Gently fall from above until landing on the dome tile
+          p.pos.y -= 6.0 * dt;
+          if (p.pos.y <= p.targetY) {
+            p.pos.y = p.targetY;
+            p.state = 'on_dome';
+          }
+        } else if (p.state === 'on_dome') {
+          onDomeCount++;
+          if (powerOn) {
+            // Slide particle downward along the dome surface
+            p.pos.y -= p.speed * efficiency * dt * 2.5;
+
+            if (p.pos.y > 0.2) {
+              p.pos.setLength(DOME_RADIUS + 0.12);
+            } else {
+              // Reached the ground! Push outward onto lunar floor
+              p.pos.y = 0.1;
+              p.pos.x *= 1.15;
+              p.pos.z *= 1.15;
+              p.state = 'cleared';
+              p.timer = 0;
+            }
+          }
+        } else if (p.state === 'cleared') {
+          // Wait on the ground briefly, then recycle as continuous incoming dust fall
+          p.timer += dt;
+          if (p.timer > 2.5) {
+            respawnOnDome(p, true);
+          }
+        }
+
+        positions[i * 3] = p.pos.x;
+        positions[i * 3 + 1] = p.pos.y;
+        positions[i * 3 + 2] = p.pos.z;
+      }
+      dustGeo.attributes.position.needsUpdate = true;
+
+      // 3) Update Dashboard Readouts
+      const watts = powerOn ? Math.round(40 + frequency * 8) : 12;
+      const coverage = Math.round((onDomeCount / PARTICLE_COUNT) * 100);
+      document.getElementById('effText').textContent = Math.round(efficiency * 100) + '%';
+      document.getElementById('powerText').textContent = watts + ' W';
+      document.getElementById('coverageText').textContent = coverage + '%';
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Handle browser window resizing
+    window.onresize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+
+    animate();
+  </script>
+</body>
+</html>
